@@ -5,7 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowRight, UserPlus, X, RefreshCcw, LayoutList, ChevronsDown, Clock } from "lucide-react";
+import { ArrowRight, UserPlus, X, RefreshCcw, LayoutList, ChevronsDown, Clock, Trophy, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -14,6 +14,9 @@ import { Badge } from "@/components/ui/badge";
 const queryClient = new QueryClient();
 
 type Person = { id: string; name: string; startTime?: number };
+type LeaderboardEntry = { name: string; count: number };
+
+const todayKey = () => new Date().toISOString().slice(0, 10);
 
 function ElapsedTimer({ startTime }: { startTime: number }) {
   const [elapsed, setElapsed] = useState(() => Math.floor((Date.now() - startTime) / 1000));
@@ -42,9 +45,13 @@ function ElapsedTimer({ startTime }: { startTime: number }) {
   );
 }
 
+const MEDAL_COLORS = ["text-yellow-500", "text-slate-400", "text-amber-700"];
+const MEDAL_BG = ["bg-yellow-500/10", "bg-slate-400/10", "bg-amber-700/10"];
+
 function Home() {
   const [queue, setQueue] = useState<Person[]>([]);
   const [withCustomer, setWithCustomer] = useState<Person[]>([]);
+  const [leaderboard, setLeaderboard] = useState<Record<string, LeaderboardEntry>>({});
   const [newName, setNewName] = useState("");
   const [isLoaded, setIsLoaded] = useState(false);
 
@@ -54,6 +61,17 @@ function Home() {
     const savedWithCustomer = localStorage.getItem("rotation-with-customer");
     if (savedQueue) setQueue(JSON.parse(savedQueue));
     if (savedWithCustomer) setWithCustomer(JSON.parse(savedWithCustomer));
+
+    const savedDate = localStorage.getItem("rotation-leaderboard-date");
+    const today = todayKey();
+    if (savedDate === today) {
+      const savedBoard = localStorage.getItem("rotation-leaderboard");
+      if (savedBoard) setLeaderboard(JSON.parse(savedBoard));
+    } else {
+      localStorage.setItem("rotation-leaderboard-date", today);
+      localStorage.removeItem("rotation-leaderboard");
+    }
+
     setIsLoaded(true);
   }, []);
 
@@ -61,8 +79,9 @@ function Home() {
     if (isLoaded) {
       localStorage.setItem("rotation-queue", JSON.stringify(queue));
       localStorage.setItem("rotation-with-customer", JSON.stringify(withCustomer));
+      localStorage.setItem("rotation-leaderboard", JSON.stringify(leaderboard));
     }
-  }, [queue, withCustomer, isLoaded]);
+  }, [queue, withCustomer, leaderboard, isLoaded]);
 
   const handleAdd = (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -81,6 +100,16 @@ function Home() {
     setWithCustomer(withCustomer.filter(p => p.id !== person.id));
     const { startTime: _, ...personWithoutTime } = person;
     setQueue([...queue, personWithoutTime]);
+    setLeaderboard(prev => {
+      const existing = prev[person.name];
+      return {
+        ...prev,
+        [person.name]: {
+          name: person.name,
+          count: (existing?.count ?? 0) + 1,
+        },
+      };
+    });
   };
 
   const handleRemoveFromQueue = (person: Person) => {
@@ -90,6 +119,13 @@ function Home() {
   const handleSkip = (person: Person) => {
     setQueue([...queue.filter(p => p.id !== person.id), person]);
   };
+
+  const handleResetLeaderboard = () => {
+    setLeaderboard({});
+    localStorage.removeItem("rotation-leaderboard");
+  };
+
+  const sortedLeaderboard = Object.values(leaderboard).sort((a, b) => b.count - a.count);
 
   if (!isLoaded) return null;
 
@@ -143,8 +179,8 @@ function Home() {
                           transition={{ type: "spring", stiffness: 300, damping: 30 }}
                           key={person.id}
                           className={`group flex items-center justify-between p-4 rounded-xl border ${
-                            index === 0 
-                              ? "bg-primary/5 border-primary/20 shadow-sm ring-1 ring-primary/10" 
+                            index === 0
+                              ? "bg-primary/5 border-primary/20 shadow-sm ring-1 ring-primary/10"
                               : "bg-card border-border/50 shadow-sm"
                           }`}
                         >
@@ -175,7 +211,7 @@ function Home() {
                                   <ChevronsDown className="w-4 h-4 mr-1" />
                                   Skip
                                 </Button>
-                                <Button 
+                                <Button
                                   onClick={() => handleToCustomer(person)}
                                   className="font-semibold shadow-sm hover:translate-y-[-1px] transition-transform"
                                   data-testid={`button-with-customer-${person.id}`}
@@ -201,7 +237,7 @@ function Home() {
                     )}
                   </AnimatePresence>
                 </div>
-                
+
                 <div className="p-4 bg-muted/20 border-t mt-auto">
                   <form onSubmit={handleAdd} className="flex gap-2">
                     <Input
@@ -263,7 +299,7 @@ function Home() {
                               {person.startTime && <ElapsedTimer startTime={person.startTime} />}
                             </div>
                           </div>
-                          <Button 
+                          <Button
                             variant="outline"
                             onClick={() => handleBackToRotation(person)}
                             className="text-muted-foreground hover:text-foreground"
@@ -280,6 +316,76 @@ function Home() {
             </CardContent>
           </Card>
         </div>
+
+        {/* Leaderboard Section */}
+        <Card className="shadow-sm border-border/50">
+          <CardHeader className="bg-muted/30 pb-4">
+            <div className="flex justify-between items-center">
+              <CardTitle className="flex items-center gap-2">
+                <Trophy className="w-5 h-5 text-yellow-500" />
+                Today's Leaderboard
+                <Badge variant="secondary" className="font-mono">{sortedLeaderboard.length}</Badge>
+              </CardTitle>
+              {sortedLeaderboard.length > 0 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleResetLeaderboard}
+                  className="text-muted-foreground hover:text-destructive hover:bg-destructive/10 gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Reset
+                </Button>
+              )}
+            </div>
+            <CardDescription>Counts how many customers each person has helped today. Resets automatically at midnight.</CardDescription>
+          </CardHeader>
+          <CardContent className="p-4">
+            <AnimatePresence mode="popLayout">
+              {sortedLeaderboard.length === 0 ? (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="flex flex-col items-center justify-center text-muted-foreground space-y-2 border-2 border-dashed border-muted/50 rounded-xl p-8 text-center"
+                >
+                  <Trophy className="w-8 h-8 opacity-20" />
+                  <p>No customers helped yet today.</p>
+                  <p className="text-sm">Counts appear here once someone clicks "Back in Rotation."</p>
+                </motion.div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {sortedLeaderboard.map((entry, index) => (
+                    <motion.div
+                      layout
+                      key={entry.name}
+                      initial={{ opacity: 0, scale: 0.95 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.9 }}
+                      transition={{ type: "spring", stiffness: 300, damping: 30 }}
+                      className={`flex items-center justify-between p-4 rounded-xl border shadow-sm ${
+                        index < 3 ? `${MEDAL_BG[index]} border-transparent` : "bg-card border-border/50"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className={`text-lg font-bold tabular-nums w-6 text-center ${index < 3 ? MEDAL_COLORS[index] : "text-muted-foreground"}`}>
+                          {index + 1}
+                        </span>
+                        <span className="font-medium">{entry.name}</span>
+                      </div>
+                      <Badge
+                        variant="secondary"
+                        className={`font-mono text-base px-3 py-1 ${index < 3 ? MEDAL_COLORS[index] : ""}`}
+                      >
+                        {entry.count}
+                      </Badge>
+                    </motion.div>
+                  ))}
+                </div>
+              )}
+            </AnimatePresence>
+          </CardContent>
+        </Card>
       </div>
     </div>
   );
