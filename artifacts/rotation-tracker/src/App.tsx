@@ -5,7 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowRight, UserPlus, X, RefreshCcw, LayoutList } from "lucide-react";
+import { ArrowRight, UserPlus, X, RefreshCcw, LayoutList, ChevronsDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -57,6 +57,10 @@ function Home() {
 
   const handleRemoveFromQueue = (person: Person) => {
     setQueue(queue.filter(p => p.id !== person.id));
+  };
+
+  const handleSkip = (person: Person) => {
+    setQueue([...queue.filter(p => p.id !== person.id), person]);
   };
 
   if (!isLoaded) return null;
@@ -133,14 +137,25 @@ function Home() {
                           </div>
                           <div className="flex items-center gap-2">
                             {index === 0 ? (
-                              <Button 
-                                onClick={() => handleToCustomer(person)}
-                                className="font-semibold shadow-sm hover:translate-y-[-1px] transition-transform"
-                                data-testid={`button-with-customer-${person.id}`}
-                              >
-                                With Customer
-                                <ArrowRight className="w-4 h-4 ml-2" />
-                              </Button>
+                              <>
+                                <Button
+                                  variant="outline"
+                                  onClick={() => handleSkip(person)}
+                                  className="text-muted-foreground hover:text-foreground"
+                                  data-testid={`button-skip-${person.id}`}
+                                >
+                                  <ChevronsDown className="w-4 h-4 mr-1" />
+                                  Skip
+                                </Button>
+                                <Button 
+                                  onClick={() => handleToCustomer(person)}
+                                  className="font-semibold shadow-sm hover:translate-y-[-1px] transition-transform"
+                                  data-testid={`button-with-customer-${person.id}`}
+                                >
+                                  With Customer
+                                  <ArrowRight className="w-4 h-4 ml-2" />
+                                </Button>
+                              </>
                             ) : (
                               <Button
                                 variant="ghost"
