@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Rotation Tracker"
+version = "1.0.0"
+id = "artifacts/rotation-tracker"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 19946
+
+[services.development]
+run = "pnpm --filter @workspace/rotation-tracker run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/rotation-tracker", "run", "build" ]
+publicDir = "artifacts/rotation-tracker/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "19946"
+BASE_PATH = "/"
