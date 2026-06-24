@@ -1,7 +1,7 @@
 import { WebSocketServer, WebSocket } from "ws";
 import type { IncomingMessage, Server } from "http";
 
-type Person = { id: string; name: string; startTime?: number };
+type Person = { id: string; name: string; startTime?: number; shiftEnd?: string };
 type LeaderboardEntry = { name: string; count: number };
 
 type Store = {
@@ -18,7 +18,7 @@ type ServerState = {
 };
 
 type Action =
-  | { type: "ADD"; storeId: string; name: string }
+  | { type: "ADD"; storeId: string; name: string; shiftEnd?: string }
   | { type: "WITH_CUSTOMER"; storeId: string; id: string }
   | { type: "BACK_TO_ROTATION"; storeId: string; id: string }
   | { type: "REMOVE"; storeId: string; id: string }
@@ -46,6 +46,15 @@ function checkStoreDayRollover(store: Store) {
   }
 }
 
+/** Returns true if a "HH:MM" shift-end time has passed for today. */
+function shiftHasEnded(shiftEnd: string): boolean {
+  const now = new Date();
+  const [hh, mm] = shiftEnd.split(":").map(Number);
+  const end = new Date(now);
+  end.setHours(hh, mm, 0, 0);
+  return now >= end;
+}
+
 const state: ServerState = {
   stores: Object.fromEntries(FIXED_STORES.map(s => [s.id, makeStore(s.id, s.name)])),
 };
@@ -56,7 +65,11 @@ function applyAction(action: Action) {
       const store = state.stores[action.storeId];
       if (!store) break;
       checkStoreDayRollover(store);
-      store.queue = [...store.queue, { id: crypto.randomUUID(), name: action.name.trim() }];
+      store.queue = [...store.queue, {
+        id: crypto.randomUUID(),
+        name: action.name.trim(),
+        shiftEnd: action.shiftEnd || undefined,
+      }];
       break;
     }
     case "WITH_CUSTOMER": {
@@ -75,7 +88,10 @@ function applyAction(action: Action) {
       if (!person) break;
       store.withCustomer = store.withCustomer.filter(p => p.id !== action.id);
       const { startTime: _, ...personWithoutTime } = person;
-      store.queue = [...store.queue, personWithoutTime];
+      // Only put back in queue if shift hasn't ended
+      if (!personWithoutTime.shiftEnd || !shiftHasEnded(personWithoutTime.shiftEnd)) {
+        store.queue = [...store.queue, personWithoutTime];
+      }
       const existing = store.leaderboard[person.name];
       store.leaderboard[person.name] = { name: person.name, count: (existing?.count ?? 0) + 1 };
       break;
@@ -103,6 +119,21 @@ function applyAction(action: Action) {
   }
 }
 
+/** Remove expired people from all queues and withCustomer lists. Returns true if anything changed. */
+function purgeExpired(): boolean {
+  let changed = false;
+  for (const store of Object.values(state.stores)) {
+    const queueBefore = store.queue.length;
+    const wcBefore = store.withCustomer.length;
+    store.queue = store.queue.filter(p => !p.shiftEnd || !shiftHasEnded(p.shiftEnd));
+    store.withCustomer = store.withCustomer.filter(p => !p.shiftEnd || !shiftHasEnded(p.shiftEnd));
+    if (store.queue.length !== queueBefore || store.withCustomer.length !== wcBefore) {
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 function broadcast(wss: WebSocketServer, payload: object) {
   const msg = JSON.stringify(payload);
   wss.clients.forEach(client => {
@@ -115,7 +146,16 @@ function broadcast(wss: WebSocketServer, payload: object) {
 export function attachWebSocket(server: Server) {
   const wss = new WebSocketServer({ server, path: "/api/ws" });
 
+  // Check for expired shifts every 30 seconds
+  setInterval(() => {
+    if (purgeExpired()) {
+      broadcast(wss, { type: "STATE", state });
+    }
+  }, 30_000);
+
   wss.on("connection", (ws: WebSocket, _req: IncomingMessage) => {
+    // Purge on connect so new clients don't see stale data
+    purgeExpired();
     ws.send(JSON.stringify({ type: "STATE", state }));
 
     ws.on("message", (data) => {
