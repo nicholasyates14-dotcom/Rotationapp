@@ -1,11 +1,11 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Switch, Route, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowRight, UserPlus, X, RefreshCcw, LayoutList, ChevronsDown } from "lucide-react";
+import { ArrowRight, UserPlus, X, RefreshCcw, LayoutList, ChevronsDown, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -13,7 +13,34 @@ import { Badge } from "@/components/ui/badge";
 
 const queryClient = new QueryClient();
 
-type Person = { id: string; name: string };
+type Person = { id: string; name: string; startTime?: number };
+
+function ElapsedTimer({ startTime }: { startTime: number }) {
+  const [elapsed, setElapsed] = useState(() => Math.floor((Date.now() - startTime) / 1000));
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    intervalRef.current = setInterval(() => {
+      setElapsed(Math.floor((Date.now() - startTime) / 1000));
+    }, 1000);
+    return () => { if (intervalRef.current) clearInterval(intervalRef.current); };
+  }, [startTime]);
+
+  const h = Math.floor(elapsed / 3600);
+  const m = Math.floor((elapsed % 3600) / 60);
+  const s = elapsed % 60;
+  const display = h > 0
+    ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
+    : `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  const isLong = elapsed >= 600;
+
+  return (
+    <span className={`flex items-center gap-1 font-mono text-sm tabular-nums ${isLong ? "text-amber-500 font-semibold" : "text-muted-foreground"}`}>
+      <Clock className="w-3.5 h-3.5" />
+      {display}
+    </span>
+  );
+}
 
 function Home() {
   const [queue, setQueue] = useState<Person[]>([]);
@@ -47,12 +74,13 @@ function Home() {
 
   const handleToCustomer = (person: Person) => {
     setQueue(queue.filter(p => p.id !== person.id));
-    setWithCustomer([...withCustomer, person]);
+    setWithCustomer([...withCustomer, { ...person, startTime: Date.now() }]);
   };
 
   const handleBackToRotation = (person: Person) => {
     setWithCustomer(withCustomer.filter(p => p.id !== person.id));
-    setQueue([...queue, person]);
+    const { startTime: _, ...personWithoutTime } = person;
+    setQueue([...queue, personWithoutTime]);
   };
 
   const handleRemoveFromQueue = (person: Person) => {
@@ -229,8 +257,11 @@ function Home() {
                           className="flex items-center justify-between p-4 rounded-xl border bg-card border-border/50 shadow-sm"
                         >
                           <div className="flex items-center gap-3">
-                            <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                            <span className="font-medium">{person.name}</span>
+                            <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse flex-shrink-0" />
+                            <div className="flex flex-col">
+                              <span className="font-medium">{person.name}</span>
+                              {person.startTime && <ElapsedTimer startTime={person.startTime} />}
+                            </div>
                           </div>
                           <Button 
                             variant="outline"
