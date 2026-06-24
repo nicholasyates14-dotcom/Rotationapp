@@ -18,15 +18,19 @@ type ServerState = {
 };
 
 type Action =
-  | { type: "CREATE_STORE"; name: string }
-  | { type: "DELETE_STORE"; storeId: string }
-  | { type: "RENAME_STORE"; storeId: string; name: string }
   | { type: "ADD"; storeId: string; name: string }
   | { type: "WITH_CUSTOMER"; storeId: string; id: string }
   | { type: "BACK_TO_ROTATION"; storeId: string; id: string }
   | { type: "REMOVE"; storeId: string; id: string }
   | { type: "SKIP"; storeId: string; id: string }
   | { type: "RESET_LEADERBOARD"; storeId: string };
+
+const FIXED_STORES = [
+  { id: "malabar", name: "Malabar" },
+  { id: "sebastian", name: "Sebastian" },
+  { id: "satellite-beach", name: "Satellite Beach" },
+  { id: "north-wickham", name: "North Wickham" },
+];
 
 const todayKey = () => new Date().toISOString().slice(0, 10);
 
@@ -42,25 +46,12 @@ function checkStoreDayRollover(store: Store) {
   }
 }
 
-const state: ServerState = { stores: {} };
+const state: ServerState = {
+  stores: Object.fromEntries(FIXED_STORES.map(s => [s.id, makeStore(s.id, s.name)])),
+};
 
 function applyAction(action: Action) {
   switch (action.type) {
-    case "CREATE_STORE": {
-      const id = crypto.randomUUID();
-      state.stores[id] = makeStore(id, action.name.trim());
-      break;
-    }
-    case "DELETE_STORE": {
-      delete state.stores[action.storeId];
-      break;
-    }
-    case "RENAME_STORE": {
-      const store = state.stores[action.storeId];
-      if (!store) break;
-      store.name = action.name.trim();
-      break;
-    }
     case "ADD": {
       const store = state.stores[action.storeId];
       if (!store) break;

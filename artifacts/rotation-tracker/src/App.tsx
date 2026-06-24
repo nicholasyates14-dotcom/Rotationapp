@@ -8,7 +8,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowRight, UserPlus, X, RefreshCcw, LayoutList,
   ChevronsDown, Clock, Trophy, RotateCcw, Wifi, WifiOff,
-  Plus, Store, Trash2, LayoutGrid, Pencil, Check,
+  Store, LayoutGrid,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +16,8 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge";
 
 const queryClient = new QueryClient();
+
+const FIXED_STORE_ORDER = ["malabar", "sebastian", "satellite-beach", "north-wickham"];
 
 type Person = { id: string; name: string; startTime?: number };
 type LeaderboardEntry = { name: string; count: number };
@@ -99,37 +101,22 @@ function useRotationWs() {
   return { serverState, connected, send };
 }
 
-// ── All Stores Overview ────────────────────────────────────────────────────────
 function AllStoresView({ stores, onSelectStore }: { stores: StoreData[]; onSelectStore: (id: string) => void }) {
-  if (stores.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center text-muted-foreground py-24 space-y-3">
-        <Store className="w-12 h-12 opacity-20" />
-        <p className="text-lg font-medium">No store locations yet</p>
-        <p className="text-sm">Add your first store using the button above.</p>
-      </div>
-    );
-  }
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
       {stores.map((store) => {
         const upNext = store.queue[0];
         return (
-          <motion.div
-            key={store.id}
-            layout
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.9 }}
-            transition={{ type: "spring", stiffness: 300, damping: 30 }}
-          >
+          <motion.div key={store.id} layout
+            initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}
+            transition={{ type: "spring", stiffness: 300, damping: 30 }}>
             <Card
-              className="shadow-sm border-border/50 hover:border-primary/30 hover:shadow-md transition-all cursor-pointer"
+              className="shadow-sm border-border/50 hover:border-primary/30 hover:shadow-md transition-all cursor-pointer h-full"
               onClick={() => onSelectStore(store.id)}
             >
               <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2 text-base">
-                  <Store className="w-4 h-4 text-primary" />
+                  <Store className="w-4 h-4 text-primary flex-shrink-0" />
                   {store.name}
                 </CardTitle>
               </CardHeader>
@@ -142,17 +129,16 @@ function AllStoresView({ stores, onSelectStore }: { stores: StoreData[]; onSelec
                   <span className="text-muted-foreground">With Customer</span>
                   <Badge variant="secondary" className="font-mono">{store.withCustomer.length}</Badge>
                 </div>
-                {upNext && (
-                  <div className="pt-2 border-t">
-                    <p className="text-xs text-muted-foreground mb-1">Up Next</p>
-                    <p className="font-semibold text-primary truncate">{upNext.name}</p>
-                  </div>
-                )}
-                {!upNext && (
-                  <div className="pt-2 border-t">
+                <div className="pt-2 border-t">
+                  {upNext ? (
+                    <>
+                      <p className="text-xs text-muted-foreground mb-1">Up Next</p>
+                      <p className="font-semibold text-primary truncate">{upNext.name}</p>
+                    </>
+                  ) : (
                     <p className="text-xs text-muted-foreground italic">Queue is empty</p>
-                  </div>
-                )}
+                  )}
+                </div>
               </CardContent>
             </Card>
           </motion.div>
@@ -162,7 +148,6 @@ function AllStoresView({ stores, onSelectStore }: { stores: StoreData[]; onSelec
   );
 }
 
-// ── Single Store View ──────────────────────────────────────────────────────────
 function StoreView({ store, connected, send }: { store: StoreData; connected: boolean; send: (a: object) => void }) {
   const [newName, setNewName] = useState("");
   const sortedLeaderboard = Object.values(store.leaderboard).sort((a, b) => b.count - a.count);
@@ -221,18 +206,19 @@ function StoreView({ store, connected, send }: { store: StoreData; connected: bo
                           {index === 0 ? (
                             <>
                               <Button variant="outline" onClick={() => send({ type: "SKIP", storeId: store.id, id: person.id })}
-                                className="text-muted-foreground hover:text-foreground">
+                                className="text-muted-foreground hover:text-foreground" disabled={!connected}>
                                 <ChevronsDown className="w-4 h-4 mr-1" />Skip
                               </Button>
                               <Button onClick={() => send({ type: "WITH_CUSTOMER", storeId: store.id, id: person.id })}
-                                className="font-semibold shadow-sm hover:translate-y-[-1px] transition-transform">
+                                className="font-semibold shadow-sm hover:translate-y-[-1px] transition-transform" disabled={!connected}>
                                 With Customer<ArrowRight className="w-4 h-4 ml-2" />
                               </Button>
                             </>
                           ) : (
                             <Button variant="ghost" size="icon"
                               onClick={() => send({ type: "REMOVE", storeId: store.id, id: person.id })}
-                              className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-destructive hover:bg-destructive/10">
+                              className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                              disabled={!connected}>
                               <X className="w-4 h-4" />
                             </Button>
                           )}
@@ -356,40 +342,15 @@ function StoreView({ store, connected, send }: { store: StoreData; connected: bo
   );
 }
 
-// ── Main Home ──────────────────────────────────────────────────────────────────
 function Home() {
   const { serverState, connected, send } = useRotationWs();
   const [activeStoreId, setActiveStoreId] = useState<string | "all">("all");
-  const [showAddStore, setShowAddStore] = useState(false);
-  const [newStoreName, setNewStoreName] = useState("");
-  const [editingStoreId, setEditingStoreId] = useState<string | null>(null);
-  const [editStoreName, setEditStoreName] = useState("");
 
   useEffect(() => { document.title = "Rotation Tracker"; }, []);
 
-  const stores = Object.values(serverState?.stores ?? {});
-
-  // If the active store was deleted, fall back to all
-  useEffect(() => {
-    if (activeStoreId !== "all" && serverState && !serverState.stores[activeStoreId]) {
-      setActiveStoreId("all");
-    }
-  }, [serverState, activeStoreId]);
-
-  const handleCreateStore = (e?: React.FormEvent) => {
-    e?.preventDefault();
-    if (!newStoreName.trim()) return;
-    send({ type: "CREATE_STORE", name: newStoreName.trim() });
-    setNewStoreName("");
-    setShowAddStore(false);
-  };
-
-  const handleRenameStore = (storeId: string) => {
-    if (!editStoreName.trim()) return;
-    send({ type: "RENAME_STORE", storeId, name: editStoreName.trim() });
-    setEditingStoreId(null);
-    setEditStoreName("");
-  };
+  const stores = FIXED_STORE_ORDER
+    .map(id => serverState?.stores[id])
+    .filter((s): s is StoreData => !!s);
 
   const activeStore = activeStoreId !== "all" && serverState?.stores[activeStoreId]
     ? serverState.stores[activeStoreId]
@@ -416,88 +377,29 @@ function Home() {
 
         {/* Store Tabs */}
         <div className="flex items-center gap-2 flex-wrap">
-          {/* All Stores tab */}
           <button
             onClick={() => setActiveStoreId("all")}
             className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium border transition-all ${activeStoreId === "all" ? "bg-primary text-primary-foreground border-primary shadow-sm" : "bg-card text-muted-foreground border-border hover:border-primary/40 hover:text-foreground"}`}
           >
             <LayoutGrid className="w-3.5 h-3.5" />
             All Stores
-            <span className={`ml-0.5 font-mono text-xs px-1.5 py-0.5 rounded-full ${activeStoreId === "all" ? "bg-primary-foreground/20 text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
-              {stores.length}
-            </span>
           </button>
 
-          {/* Per-store tabs */}
           {stores.map((store) => (
-            <div key={store.id} className="flex items-center group">
-              {editingStoreId === store.id ? (
-                <form onSubmit={(e) => { e.preventDefault(); handleRenameStore(store.id); }}
-                  className="flex items-center gap-1">
-                  <Input autoFocus value={editStoreName}
-                    onChange={(e) => setEditStoreName(e.target.value)}
-                    className="h-8 text-sm w-36 px-2" />
-                  <Button type="submit" size="icon" variant="ghost" className="h-8 w-8 text-emerald-600">
-                    <Check className="w-3.5 h-3.5" />
-                  </Button>
-                  <Button type="button" size="icon" variant="ghost" className="h-8 w-8"
-                    onClick={() => setEditingStoreId(null)}>
-                    <X className="w-3.5 h-3.5" />
-                  </Button>
-                </form>
-              ) : (
-                <button
-                  onClick={() => setActiveStoreId(store.id)}
-                  className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium border transition-all ${activeStoreId === store.id ? "bg-primary text-primary-foreground border-primary shadow-sm" : "bg-card text-muted-foreground border-border hover:border-primary/40 hover:text-foreground"}`}
-                >
-                  <Store className="w-3.5 h-3.5" />
-                  {store.name}
-                  {store.queue.length > 0 && (
-                    <span className={`font-mono text-xs px-1.5 py-0.5 rounded-full ${activeStoreId === store.id ? "bg-primary-foreground/20 text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
-                      {store.queue.length}
-                    </span>
-                  )}
-                </button>
-              )}
-              {editingStoreId !== store.id && (
-                <div className={`flex items-center ml-1 gap-0.5 transition-opacity ${activeStoreId === store.id ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}>
-                  <button onClick={() => { setEditingStoreId(store.id); setEditStoreName(store.name); }}
-                    className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors">
-                    <Pencil className="w-3 h-3" />
-                  </button>
-                  <button onClick={() => { if (confirm(`Delete "${store.name}"? This cannot be undone.`)) { send({ type: "DELETE_STORE", storeId: store.id }); } }}
-                    className="p-1 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors">
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                </div>
-              )}
-            </div>
-          ))}
-
-          {/* Add store */}
-          {showAddStore ? (
-            <form onSubmit={handleCreateStore} className="flex items-center gap-1">
-              <Input autoFocus placeholder="Store name..." value={newStoreName}
-                onChange={(e) => setNewStoreName(e.target.value)}
-                className="h-8 text-sm w-40 px-2" />
-              <Button type="submit" size="icon" variant="ghost" className="h-8 w-8 text-emerald-600">
-                <Check className="w-3.5 h-3.5" />
-              </Button>
-              <Button type="button" size="icon" variant="ghost" className="h-8 w-8"
-                onClick={() => setShowAddStore(false)}>
-                <X className="w-3.5 h-3.5" />
-              </Button>
-            </form>
-          ) : (
             <button
-              onClick={() => setShowAddStore(true)}
-              disabled={!connected}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium border border-dashed border-border text-muted-foreground hover:border-primary/40 hover:text-primary transition-all disabled:opacity-40"
+              key={store.id}
+              onClick={() => setActiveStoreId(store.id)}
+              className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium border transition-all ${activeStoreId === store.id ? "bg-primary text-primary-foreground border-primary shadow-sm" : "bg-card text-muted-foreground border-border hover:border-primary/40 hover:text-foreground"}`}
             >
-              <Plus className="w-3.5 h-3.5" />
-              Add Store
+              <Store className="w-3.5 h-3.5" />
+              {store.name}
+              {store.queue.length > 0 && (
+                <span className={`font-mono text-xs px-1.5 py-0.5 rounded-full ${activeStoreId === store.id ? "bg-primary-foreground/20 text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
+                  {store.queue.length}
+                </span>
+              )}
             </button>
-          )}
+          ))}
         </div>
 
         {/* Content */}
