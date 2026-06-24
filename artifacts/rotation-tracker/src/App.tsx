@@ -1,11 +1,11 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Switch, Route, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowRight, UserPlus, X, RefreshCcw, LayoutList, ChevronsDown, Clock, Trophy, RotateCcw } from "lucide-react";
+import { ArrowRight, UserPlus, X, RefreshCcw, LayoutList, ChevronsDown, Clock, Trophy, RotateCcw, Wifi, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -16,7 +16,17 @@ const queryClient = new QueryClient();
 type Person = { id: string; name: string; startTime?: number };
 type LeaderboardEntry = { name: string; count: number };
 
-const todayKey = () => new Date().toISOString().slice(0, 10);
+type ServerState = {
+  queue: Person[];
+  withCustomer: Person[];
+  leaderboard: Record<string, LeaderboardEntry>;
+  leaderboardDate: string;
+};
+
+function getWsUrl() {
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${proto}//${window.location.host}/api/ws`;
+}
 
 function ElapsedTimer({ startTime }: { startTime: number }) {
   const [elapsed, setElapsed] = useState(() => Math.floor((Date.now() - startTime) / 1000));
@@ -48,86 +58,69 @@ function ElapsedTimer({ startTime }: { startTime: number }) {
 const MEDAL_COLORS = ["text-yellow-500", "text-slate-400", "text-amber-700"];
 const MEDAL_BG = ["bg-yellow-500/10", "bg-slate-400/10", "bg-amber-700/10"];
 
-function Home() {
-  const [queue, setQueue] = useState<Person[]>([]);
-  const [withCustomer, setWithCustomer] = useState<Person[]>([]);
-  const [leaderboard, setLeaderboard] = useState<Record<string, LeaderboardEntry>>({});
-  const [newName, setNewName] = useState("");
-  const [isLoaded, setIsLoaded] = useState(false);
+function useRotationWs() {
+  const [serverState, setServerState] = useState<ServerState | null>(null);
+  const [connected, setConnected] = useState(false);
+  const wsRef = useRef<WebSocket | null>(null);
+  const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    document.title = "Rotation Tracker";
-    const savedQueue = localStorage.getItem("rotation-queue");
-    const savedWithCustomer = localStorage.getItem("rotation-with-customer");
-    if (savedQueue) setQueue(JSON.parse(savedQueue));
-    if (savedWithCustomer) setWithCustomer(JSON.parse(savedWithCustomer));
+  const connect = useCallback(() => {
+    if (wsRef.current && wsRef.current.readyState < 2) return;
 
-    const savedDate = localStorage.getItem("rotation-leaderboard-date");
-    const today = todayKey();
-    if (savedDate === today) {
-      const savedBoard = localStorage.getItem("rotation-leaderboard");
-      if (savedBoard) setLeaderboard(JSON.parse(savedBoard));
-    } else {
-      localStorage.setItem("rotation-leaderboard-date", today);
-      localStorage.removeItem("rotation-leaderboard");
-    }
+    const ws = new WebSocket(getWsUrl());
+    wsRef.current = ws;
 
-    setIsLoaded(true);
+    ws.onopen = () => setConnected(true);
+
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.type === "STATE") setServerState(msg.state);
+      } catch {}
+    };
+
+    ws.onclose = () => {
+      setConnected(false);
+      reconnectTimer.current = setTimeout(connect, 2000);
+    };
+
+    ws.onerror = () => ws.close();
   }, []);
 
   useEffect(() => {
-    if (isLoaded) {
-      localStorage.setItem("rotation-queue", JSON.stringify(queue));
-      localStorage.setItem("rotation-with-customer", JSON.stringify(withCustomer));
-      localStorage.setItem("rotation-leaderboard", JSON.stringify(leaderboard));
+    connect();
+    return () => {
+      if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
+      wsRef.current?.close();
+    };
+  }, [connect]);
+
+  const send = useCallback((action: object) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify(action));
     }
-  }, [queue, withCustomer, leaderboard, isLoaded]);
+  }, []);
+
+  return { serverState, connected, send };
+}
+
+function Home() {
+  const { serverState, connected, send } = useRotationWs();
+  const [newName, setNewName] = useState("");
+
+  useEffect(() => { document.title = "Rotation Tracker"; }, []);
+
+  const queue = serverState?.queue ?? [];
+  const withCustomer = serverState?.withCustomer ?? [];
+  const leaderboard = serverState?.leaderboard ?? {};
+  const sortedLeaderboard = Object.values(leaderboard).sort((a, b) => b.count - a.count);
 
   const handleAdd = (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!newName.trim()) return;
-    const person: Person = { id: crypto.randomUUID(), name: newName.trim() };
-    setQueue([...queue, person]);
+    send({ type: "ADD", name: newName.trim() });
     setNewName("");
   };
-
-  const handleToCustomer = (person: Person) => {
-    setQueue(queue.filter(p => p.id !== person.id));
-    setWithCustomer([...withCustomer, { ...person, startTime: Date.now() }]);
-  };
-
-  const handleBackToRotation = (person: Person) => {
-    setWithCustomer(withCustomer.filter(p => p.id !== person.id));
-    const { startTime: _, ...personWithoutTime } = person;
-    setQueue([...queue, personWithoutTime]);
-    setLeaderboard(prev => {
-      const existing = prev[person.name];
-      return {
-        ...prev,
-        [person.name]: {
-          name: person.name,
-          count: (existing?.count ?? 0) + 1,
-        },
-      };
-    });
-  };
-
-  const handleRemoveFromQueue = (person: Person) => {
-    setQueue(queue.filter(p => p.id !== person.id));
-  };
-
-  const handleSkip = (person: Person) => {
-    setQueue([...queue.filter(p => p.id !== person.id), person]);
-  };
-
-  const handleResetLeaderboard = () => {
-    setLeaderboard({});
-    localStorage.removeItem("rotation-leaderboard");
-  };
-
-  const sortedLeaderboard = Object.values(leaderboard).sort((a, b) => b.count - a.count);
-
-  if (!isLoaded) return null;
 
   return (
     <div className="min-h-screen bg-background text-foreground py-12 px-4 sm:px-6 lg:px-8">
@@ -136,9 +129,13 @@ function Home() {
           <div className="bg-primary/10 p-2 rounded-lg">
             <LayoutList className="w-6 h-6 text-primary" />
           </div>
-          <div>
+          <div className="flex-1">
             <h1 className="text-2xl font-bold tracking-tight">Rotation Tracker</h1>
             <p className="text-muted-foreground text-sm">Manage queue and active sessions</p>
+          </div>
+          <div className={`flex items-center gap-1.5 text-sm font-medium px-3 py-1.5 rounded-full border ${connected ? "text-emerald-600 border-emerald-200 bg-emerald-50" : "text-muted-foreground border-border bg-muted/40"}`}>
+            {connected ? <Wifi className="w-4 h-4" /> : <WifiOff className="w-4 h-4" />}
+            {connected ? "Live" : "Connecting..."}
           </div>
         </header>
 
@@ -204,17 +201,15 @@ function Home() {
                               <>
                                 <Button
                                   variant="outline"
-                                  onClick={() => handleSkip(person)}
+                                  onClick={() => send({ type: "SKIP", id: person.id })}
                                   className="text-muted-foreground hover:text-foreground"
-                                  data-testid={`button-skip-${person.id}`}
                                 >
                                   <ChevronsDown className="w-4 h-4 mr-1" />
                                   Skip
                                 </Button>
                                 <Button
-                                  onClick={() => handleToCustomer(person)}
+                                  onClick={() => send({ type: "WITH_CUSTOMER", id: person.id })}
                                   className="font-semibold shadow-sm hover:translate-y-[-1px] transition-transform"
-                                  data-testid={`button-with-customer-${person.id}`}
                                 >
                                   With Customer
                                   <ArrowRight className="w-4 h-4 ml-2" />
@@ -224,9 +219,8 @@ function Home() {
                               <Button
                                 variant="ghost"
                                 size="icon"
-                                onClick={() => handleRemoveFromQueue(person)}
+                                onClick={() => send({ type: "REMOVE", id: person.id })}
                                 className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                                data-testid={`button-remove-${person.id}`}
                               >
                                 <X className="w-4 h-4" />
                               </Button>
@@ -245,9 +239,9 @@ function Home() {
                       value={newName}
                       onChange={(e) => setNewName(e.target.value)}
                       className="flex-1 bg-background"
-                      data-testid="input-new-name"
+                      disabled={!connected}
                     />
-                    <Button type="submit" disabled={!newName.trim()} data-testid="button-add-name">
+                    <Button type="submit" disabled={!newName.trim() || !connected}>
                       Add to Queue
                     </Button>
                   </form>
@@ -301,9 +295,9 @@ function Home() {
                           </div>
                           <Button
                             variant="outline"
-                            onClick={() => handleBackToRotation(person)}
+                            onClick={() => send({ type: "BACK_TO_ROTATION", id: person.id })}
                             className="text-muted-foreground hover:text-foreground"
-                            data-testid={`button-back-in-rotation-${person.id}`}
+                            disabled={!connected}
                           >
                             Back in Rotation
                           </Button>
@@ -330,8 +324,9 @@ function Home() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={handleResetLeaderboard}
+                  onClick={() => send({ type: "RESET_LEADERBOARD" })}
                   className="text-muted-foreground hover:text-destructive hover:bg-destructive/10 gap-1.5"
+                  disabled={!connected}
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   Reset
