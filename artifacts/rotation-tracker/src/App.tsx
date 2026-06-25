@@ -8,7 +8,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowRight, UserPlus, X, RefreshCcw, LayoutList,
   ChevronsDown, Clock, Trophy, RotateCcw, Wifi, WifiOff,
-  Store, LayoutGrid,
+  Store, LayoutGrid, AlarmClock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,7 +19,7 @@ const queryClient = new QueryClient();
 
 const FIXED_STORE_ORDER = ["malabar", "sebastian", "satellite-beach", "north-wickham"];
 
-type Person = { id: string; name: string; startTime?: number };
+type Person = { id: string; name: string; startTime?: number; shiftEnd?: string };
 type LeaderboardEntry = { name: string; count: number };
 type StoreData = {
   id: string;
@@ -34,6 +34,49 @@ type ServerState = { stores: Record<string, StoreData> };
 function getWsUrl() {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
   return `${proto}//${window.location.host}/api/ws`;
+}
+
+/** Format "HH:MM" (24h) → "5:30 PM" */
+function formatShiftEnd(shiftEnd: string): string {
+  const [hh, mm] = shiftEnd.split(":").map(Number);
+  const ampm = hh >= 12 ? "PM" : "AM";
+  const h = hh % 12 || 12;
+  return `${h}:${String(mm).padStart(2, "0")} ${ampm}`;
+}
+
+/** Minutes until shift ends (negative = already ended) */
+function minutesUntilShiftEnd(shiftEnd: string): number {
+  const now = new Date();
+  const [hh, mm] = shiftEnd.split(":").map(Number);
+  const end = new Date(now);
+  end.setHours(hh, mm, 0, 0);
+  return Math.floor((end.getTime() - now.getTime()) / 60_000);
+}
+
+function ShiftEndBadge({ shiftEnd }: { shiftEnd: string }) {
+  const [mins, setMins] = useState(() => minutesUntilShiftEnd(shiftEnd));
+  const ref = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    ref.current = setInterval(() => setMins(minutesUntilShiftEnd(shiftEnd)), 30_000);
+    return () => { if (ref.current) clearInterval(ref.current); };
+  }, [shiftEnd]);
+
+  const urgent = mins <= 10;
+  const warning = mins <= 30;
+  const color = urgent
+    ? "text-red-600 bg-red-50 border-red-200"
+    : warning
+    ? "text-amber-600 bg-amber-50 border-amber-200"
+    : "text-muted-foreground bg-muted/40 border-border";
+
+  return (
+    <span className={`flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full border ${color}`}>
+      <AlarmClock className="w-3 h-3" />
+      Off {formatShiftEnd(shiftEnd)}
+      {urgent && " · soon!"}
+    </span>
+  );
 }
 
 function ElapsedTimer({ startTime }: { startTime: number }) {
@@ -150,18 +193,21 @@ function AllStoresView({ stores, onSelectStore }: { stores: StoreData[]; onSelec
 
 function StoreView({ store, connected, send }: { store: StoreData; connected: boolean; send: (a: object) => void }) {
   const [newName, setNewName] = useState("");
+  const [shiftEnd, setShiftEnd] = useState("");
   const sortedLeaderboard = Object.values(store.leaderboard).sort((a, b) => b.count - a.count);
 
   const handleAdd = (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!newName.trim()) return;
-    send({ type: "ADD", storeId: store.id, name: newName.trim() });
+    send({ type: "ADD", storeId: store.id, name: newName.trim(), shiftEnd: shiftEnd || undefined });
     setNewName("");
+    setShiftEnd("");
   };
 
   return (
     <div className="space-y-8">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-start">
+
         {/* Queue */}
         <Card className="shadow-sm border-border/50">
           <CardHeader className="bg-muted/30 pb-4">
@@ -172,7 +218,7 @@ function StoreView({ store, connected, send }: { store: StoreData; connected: bo
             <CardDescription>Order of who is up next.</CardDescription>
           </CardHeader>
           <CardContent className="p-0">
-            <div className="flex flex-col h-[460px]">
+            <div className="flex flex-col h-[480px]">
               <div className="flex-1 overflow-y-auto p-4 space-y-3">
                 <AnimatePresence mode="popLayout">
                   {store.queue.length === 0 ? (
@@ -189,51 +235,89 @@ function StoreView({ store, connected, send }: { store: StoreData; connected: bo
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.2 } }}
                         transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                        className={`group flex items-center justify-between p-4 rounded-xl border ${index === 0 ? "bg-primary/5 border-primary/20 shadow-sm ring-1 ring-primary/10" : "bg-card border-border/50 shadow-sm"}`}
+                        className={`group flex items-center justify-between gap-3 p-4 rounded-xl border ${index === 0 ? "bg-primary/5 border-primary/20 shadow-sm ring-1 ring-primary/10" : "bg-card border-border/50 shadow-sm"}`}
                       >
-                        <div className="flex items-center gap-4">
-                          <div className={`flex items-center justify-center w-8 h-8 rounded-full font-mono text-sm font-bold ${index === 0 ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className={`flex-shrink-0 flex items-center justify-center w-8 h-8 rounded-full font-mono text-sm font-bold ${index === 0 ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
                             {index + 1}
                           </div>
-                          <span className={`font-medium ${index === 0 ? "text-primary text-lg" : ""}`}>{person.name}</span>
-                          {index === 0 && (
-                            <Badge variant="outline" className="text-primary border-primary/20 bg-primary/5 uppercase text-[10px] tracking-wider font-bold">
-                              Up Next
-                            </Badge>
-                          )}
+                          <div className="flex flex-col min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className={`font-medium truncate ${index === 0 ? "text-primary text-base" : ""}`}>{person.name}</span>
+                              {index === 0 && (
+                                <Badge variant="outline" className="text-primary border-primary/20 bg-primary/5 uppercase text-[10px] tracking-wider font-bold flex-shrink-0">
+                                  Up Next
+                                </Badge>
+                              )}
+                            </div>
+                            {person.shiftEnd && (
+                              <div className="mt-1">
+                                <ShiftEndBadge shiftEnd={person.shiftEnd} />
+                              </div>
+                            )}
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2">
-                          {index === 0 ? (
+
+                        <div className="flex items-center gap-1.5 flex-shrink-0">
+                          {index === 0 && (
                             <>
-                              <Button variant="outline" onClick={() => send({ type: "SKIP", storeId: store.id, id: person.id })}
+                              <Button variant="outline" size="sm"
+                                onClick={() => send({ type: "SKIP", storeId: store.id, id: person.id })}
                                 className="text-muted-foreground hover:text-foreground" disabled={!connected}>
                                 <ChevronsDown className="w-4 h-4 mr-1" />Skip
                               </Button>
-                              <Button onClick={() => send({ type: "WITH_CUSTOMER", storeId: store.id, id: person.id })}
-                                className="font-semibold shadow-sm hover:translate-y-[-1px] transition-transform" disabled={!connected}>
-                                With Customer<ArrowRight className="w-4 h-4 ml-2" />
+                              <Button size="sm"
+                                onClick={() => send({ type: "WITH_CUSTOMER", storeId: store.id, id: person.id })}
+                                className="font-semibold shadow-sm" disabled={!connected}>
+                                With Customer<ArrowRight className="w-4 h-4 ml-1.5" />
                               </Button>
                             </>
-                          ) : (
-                            <Button variant="ghost" size="icon"
-                              onClick={() => send({ type: "REMOVE", storeId: store.id, id: person.id })}
-                              className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                              disabled={!connected}>
-                              <X className="w-4 h-4" />
-                            </Button>
                           )}
+                          <Button variant="ghost" size="icon"
+                            onClick={() => send({ type: "REMOVE", storeId: store.id, id: person.id })}
+                            className={`text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-opacity ${index === 0 ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
+                            disabled={!connected}>
+                            <X className="w-4 h-4" />
+                          </Button>
                         </div>
                       </motion.div>
                     ))
                   )}
                 </AnimatePresence>
               </div>
-              <div className="p-4 bg-muted/20 border-t">
+
+              {/* Add form */}
+              <div className="p-4 bg-muted/20 border-t space-y-2">
                 <form onSubmit={handleAdd} className="flex gap-2">
-                  <Input placeholder="Enter name..." value={newName} onChange={(e) => setNewName(e.target.value)}
-                    className="flex-1 bg-background" disabled={!connected} />
-                  <Button type="submit" disabled={!newName.trim() || !connected}>Add to Queue</Button>
+                  <Input
+                    placeholder="Enter name..."
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    className="flex-1 bg-background"
+                    disabled={!connected}
+                  />
+                  <Button type="submit" disabled={!newName.trim() || !connected}>
+                    Add to Queue
+                  </Button>
                 </form>
+                <div className="flex items-center gap-2">
+                  <AlarmClock className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+                  <label className="text-xs text-muted-foreground flex-shrink-0">Shift ends at</label>
+                  <input
+                    type="time"
+                    value={shiftEnd}
+                    onChange={(e) => setShiftEnd(e.target.value)}
+                    disabled={!connected}
+                    className="h-7 text-xs rounded-md border border-input bg-background px-2 text-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
+                  />
+                  {shiftEnd && (
+                    <button type="button" onClick={() => setShiftEnd("")}
+                      className="text-muted-foreground hover:text-foreground transition-colors">
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                  <span className="text-xs text-muted-foreground italic">(optional)</span>
+                </div>
               </div>
             </div>
           </CardContent>
@@ -249,7 +333,7 @@ function StoreView({ store, connected, send }: { store: StoreData; connected: bo
             <CardDescription>People currently occupied with a customer.</CardDescription>
           </CardHeader>
           <CardContent className="p-0">
-            <div className="flex flex-col h-[460px]">
+            <div className="flex flex-col h-[480px]">
               <div className="flex-1 overflow-y-auto p-4 space-y-3">
                 <AnimatePresence mode="popLayout">
                   {store.withCustomer.length === 0 ? (
@@ -265,20 +349,31 @@ function StoreView({ store, connected, send }: { store: StoreData; connected: bo
                         animate={{ opacity: 1, x: 0, scale: 1 }}
                         exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.2 } }}
                         transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                        className="flex items-center justify-between p-4 rounded-xl border bg-card border-border/50 shadow-sm"
+                        className="group flex items-center justify-between gap-3 p-4 rounded-xl border bg-card border-border/50 shadow-sm"
                       >
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
                           <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse flex-shrink-0" />
-                          <div className="flex flex-col">
-                            <span className="font-medium">{person.name}</span>
-                            {person.startTime && <ElapsedTimer startTime={person.startTime} />}
+                          <div className="flex flex-col min-w-0">
+                            <span className="font-medium truncate">{person.name}</span>
+                            <div className="flex flex-wrap gap-2 mt-0.5">
+                              {person.startTime && <ElapsedTimer startTime={person.startTime} />}
+                              {person.shiftEnd && <ShiftEndBadge shiftEnd={person.shiftEnd} />}
+                            </div>
                           </div>
                         </div>
-                        <Button variant="outline"
-                          onClick={() => send({ type: "BACK_TO_ROTATION", storeId: store.id, id: person.id })}
-                          className="text-muted-foreground hover:text-foreground" disabled={!connected}>
-                          Back in Rotation
-                        </Button>
+                        <div className="flex items-center gap-1.5 flex-shrink-0">
+                          <Button variant="outline" size="sm"
+                            onClick={() => send({ type: "BACK_TO_ROTATION", storeId: store.id, id: person.id })}
+                            className="text-muted-foreground hover:text-foreground" disabled={!connected}>
+                            Back in Rotation
+                          </Button>
+                          <Button variant="ghost" size="icon"
+                            onClick={() => send({ type: "REMOVE", storeId: store.id, id: person.id })}
+                            className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                            disabled={!connected}>
+                            <X className="w-4 h-4" />
+                          </Button>
+                        </div>
                       </motion.div>
                     ))
                   )}
@@ -360,7 +455,6 @@ function Home() {
     <div className="min-h-screen bg-background text-foreground py-10 px-4 sm:px-6 lg:px-8">
       <div className="max-w-6xl mx-auto space-y-6">
 
-        {/* Header */}
         <header className="flex items-center gap-3 pb-5 border-b">
           <div className="bg-primary/10 p-2 rounded-lg">
             <LayoutList className="w-6 h-6 text-primary" />
@@ -375,7 +469,6 @@ function Home() {
           </div>
         </header>
 
-        {/* Store Tabs */}
         <div className="flex items-center gap-2 flex-wrap">
           <button
             onClick={() => setActiveStoreId("all")}
@@ -384,11 +477,8 @@ function Home() {
             <LayoutGrid className="w-3.5 h-3.5" />
             All Stores
           </button>
-
           {stores.map((store) => (
-            <button
-              key={store.id}
-              onClick={() => setActiveStoreId(store.id)}
+            <button key={store.id} onClick={() => setActiveStoreId(store.id)}
               className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium border transition-all ${activeStoreId === store.id ? "bg-primary text-primary-foreground border-primary shadow-sm" : "bg-card text-muted-foreground border-border hover:border-primary/40 hover:text-foreground"}`}
             >
               <Store className="w-3.5 h-3.5" />
@@ -402,7 +492,6 @@ function Home() {
           ))}
         </div>
 
-        {/* Content */}
         <AnimatePresence mode="wait">
           {activeStore ? (
             <motion.div key={activeStore.id}
