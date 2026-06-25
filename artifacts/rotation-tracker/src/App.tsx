@@ -8,12 +8,19 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowRight, UserPlus, X, RefreshCcw, LayoutList,
   ChevronsDown, Clock, Trophy, RotateCcw, Wifi, WifiOff,
-  Store, LayoutGrid, AlarmClock,
+  Store, LayoutGrid, AlarmClock, MoreHorizontal, Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 const queryClient = new QueryClient();
 
@@ -260,25 +267,34 @@ function StoreView({ store, connected, send }: { store: StoreData; connected: bo
 
                         <div className="flex items-center gap-1.5 flex-shrink-0">
                           {index === 0 && (
-                            <>
-                              <Button variant="outline" size="sm"
-                                onClick={() => send({ type: "SKIP", storeId: store.id, id: person.id })}
-                                className="text-muted-foreground hover:text-foreground" disabled={!connected}>
-                                <ChevronsDown className="w-4 h-4 mr-1" />Skip
-                              </Button>
-                              <Button size="sm"
-                                onClick={() => send({ type: "WITH_CUSTOMER", storeId: store.id, id: person.id })}
-                                className="font-semibold shadow-sm" disabled={!connected}>
-                                With Customer<ArrowRight className="w-4 h-4 ml-1.5" />
-                              </Button>
-                            </>
+                            <Button size="sm"
+                              onClick={() => send({ type: "WITH_CUSTOMER", storeId: store.id, id: person.id })}
+                              className="font-semibold shadow-sm" disabled={!connected}>
+                              With Customer<ArrowRight className="w-4 h-4 ml-1.5" />
+                            </Button>
                           )}
-                          <Button variant="ghost" size="icon"
-                            onClick={() => send({ type: "REMOVE", storeId: store.id, id: person.id })}
-                            className={`text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-opacity ${index === 0 ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
-                            disabled={!connected}>
-                            <X className="w-4 h-4" />
-                          </Button>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button variant="ghost" size="icon" disabled={!connected}
+                                className="text-muted-foreground hover:text-foreground">
+                                <MoreHorizontal className="w-4 h-4" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem
+                                onClick={() => send({ type: "SKIP", storeId: store.id, id: person.id })}>
+                                <ChevronsDown className="w-4 h-4 mr-2" />
+                                Skip — move to back
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                onClick={() => send({ type: "REMOVE", storeId: store.id, id: person.id })}
+                                className="text-destructive focus:text-destructive">
+                                <Trash2 className="w-4 h-4 mr-2" />
+                                Remove
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         </div>
                       </motion.div>
                     ))
