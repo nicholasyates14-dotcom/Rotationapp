@@ -527,12 +527,12 @@ function Home() {
         </div>
       </div>
 
-      {/* Store tabs */}
+      {/* Store tabs — horizontally swipeable */}
       <div className="bg-slate-900/50 border-b border-slate-800/60 sticky top-[53px] z-10">
-        <div className="max-w-6xl mx-auto px-6 flex items-center gap-1 py-2">
+        <div className="flex items-center gap-1 py-2 px-4 overflow-x-auto no-scrollbar touch-pan-x select-none">
           <button
             onClick={() => setActiveStoreId("all")}
-            className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-semibold transition-all ${
+            className={`flex-shrink-0 flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-semibold transition-all ${
               activeStoreId === "all"
                 ? "bg-sky-500 text-white shadow-sm shadow-sky-500/20"
                 : "text-slate-400 hover:text-slate-200 hover:bg-slate-800"
@@ -543,7 +543,7 @@ function Home() {
           </button>
           {stores.map((store) => (
             <button key={store.id} onClick={() => setActiveStoreId(store.id)}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-semibold transition-all ${
+              className={`flex-shrink-0 flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-semibold transition-all ${
                 activeStoreId === store.id
                   ? "bg-sky-500 text-white shadow-sm shadow-sky-500/20"
                   : "text-slate-400 hover:text-slate-200 hover:bg-slate-800"
