@@ -61,27 +61,10 @@ function minutesUntilShiftEnd(shiftEnd: string): number {
 }
 
 function ShiftEndBadge({ shiftEnd }: { shiftEnd: string }) {
-  const [mins, setMins] = useState(() => minutesUntilShiftEnd(shiftEnd));
-  const ref = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  useEffect(() => {
-    ref.current = setInterval(() => setMins(minutesUntilShiftEnd(shiftEnd)), 30_000);
-    return () => { if (ref.current) clearInterval(ref.current); };
-  }, [shiftEnd]);
-
-  const urgent = mins <= 10;
-  const warning = mins <= 30;
-  const color = urgent
-    ? "text-red-600 bg-red-50 border-red-200"
-    : warning
-    ? "text-amber-600 bg-amber-50 border-amber-200"
-    : "text-muted-foreground bg-muted/40 border-border";
-
   return (
-    <span className={`flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full border ${color}`}>
+    <span className="flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full border text-foreground bg-muted/40 border-border">
       <AlarmClock className="w-3 h-3" />
       Off {formatShiftEnd(shiftEnd)}
-      {urgent && " · soon!"}
     </span>
   );
 }
